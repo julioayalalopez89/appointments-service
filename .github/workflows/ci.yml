@@ -27,3 +27,25 @@ jobs:
 
       - name: Test
         run: dotnet test --no-build --configuration Release --logger "console;verbosity=normal"
+
+  # Construye la imagen Docker (sin publicarla) para detectar un Dockerfile roto
+  # antes de hacer merge — el deploy a Azure solo corre al llegar a main.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t appointments-api:ci -f src/Appointments.Api/Dockerfile src/Appointments.Api
+
+      - name: Container starts
+        run: |
+          # Sin base de datos la app se detiene al intentar las migraciones. Eso basta:
+          # un "Unhandled exception." de .NET prueba que el runtime arrancó y ejecutó
+          # Program.cs. Si faltara ICU, el proceso muere antes con "Couldn't find a valid ICU".
+          docker run --rm appointments-api:ci > out.txt 2>&1 || true
+          cat out.txt
+          if grep -q "ICU" out.txt || ! grep -q "Unhandled exception\." out.txt; then
+            echo "❌ La imagen no arranca"; exit 1
+          fi
